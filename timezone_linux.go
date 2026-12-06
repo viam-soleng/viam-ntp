@@ -21,6 +21,8 @@ const (
 // otherwise (e.g. in a container) replaces the symlink itself. Needs root.
 func setSystemTimezone(name string) (bool, error) {
 	if current, err := currentTimezone(); err == nil && current == name {
+		// Still repair a stale /etc/timezone, e.g. one left by an earlier build.
+		writeTimezoneFile(name)
 		return false, nil
 	}
 
@@ -33,6 +35,7 @@ func setSystemTimezone(name string) (bool, error) {
 	if path, err := exec.LookPath("timedatectl"); err == nil {
 		out, err := exec.Command(path, "set-timezone", name).CombinedOutput()
 		if err == nil {
+			writeTimezoneFile(name)
 			return true, nil
 		}
 		tdErr = fmt.Errorf("timedatectl set-timezone: %w: %s", err, strings.TrimSpace(string(out)))
@@ -44,11 +47,17 @@ func setSystemTimezone(name string) (bool, error) {
 		}
 		return false, err
 	}
-	// Debian-family tools read this too; it is fine for it to be absent elsewhere.
+	writeTimezoneFile(name)
+	return true, nil
+}
+
+// writeTimezoneFile keeps /etc/timezone, which Debian-family tools read and
+// timedatectl leaves alone, in step with /etc/localtime. It is fine for the
+// file to be absent on other distros, so this never creates it.
+func writeTimezoneFile(name string) {
 	if _, err := os.Stat(timezonePath); err == nil {
 		_ = os.WriteFile(timezonePath, []byte(name+"\n"), 0o644)
 	}
-	return true, nil
 }
 
 // linkLocaltime atomically replaces /etc/localtime with a symlink to zoneFile.

@@ -60,7 +60,7 @@ Run the machine in UTC:
 
 ### Timezone
 
-When `timezone` is set, the service points `/etc/localtime` at that zone each time it starts (on boot and on every config change), and does nothing if it is already set. It uses `timedatectl set-timezone` where systemd is running, and otherwise replaces the `/etc/localtime` symlink itself and updates `/etc/timezone` if that file exists. The zone must be installed under `/usr/share/zoneinfo` (the `tzdata` package). Like setting the clock, this needs root.
+When `timezone` is set, the service points `/etc/localtime` at that zone each time it starts (on boot and on every config change), and does nothing if it is already set. It uses `timedatectl set-timezone` where systemd is running, and otherwise replaces the `/etc/localtime` symlink itself and in both cases updates `/etc/timezone` if that file exists. The zone must be installed under `/usr/share/zoneinfo` (the `tzdata` package). Like setting the clock, this needs root.
 
 Processes that are already running, viam-server and this module included, keep the zone they started with until they restart, so `status`'s `timezone`/`local_time` may show the old zone until then. A failure to set the zone is logged and shown as `timezone_error` in `status`; it does not stop the clock sync.
 
