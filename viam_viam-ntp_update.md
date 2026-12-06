@@ -28,6 +28,7 @@ Clock writes work on every platform the module builds for:
 |-----------------|------|-----------|---------|------------------------------------------------------------------|
 | `sync_on_start` | bool | Optional  | `false` | Run one update immediately at startup, ahead of the hourly loop. |
 | `hw_sync`       | bool | Optional  | `false` | After each successful update or `set_time`, write the time to the hardware clock (RTC, as UTC), so the next boot starts from the right time. Linux only. |
+| `timezone`      | string | Optional | none  | IANA zone name (e.g. `"UTC"`, `"America/New_York"`) to set as the host's timezone when the service starts. Linux only; see below. |
 
 ### Example Configuration
 
@@ -47,6 +48,21 @@ On a machine with an RTC (e.g. a Raspberry Pi with a battery), also keep the RTC
   "hw_sync": true
 }
 ```
+
+Run the machine in UTC:
+
+```json
+{
+  "sync_on_start": true,
+  "timezone": "UTC"
+}
+```
+
+### Timezone
+
+When `timezone` is set, the service points `/etc/localtime` at that zone each time it starts (on boot and on every config change), and does nothing if it is already set. It uses `timedatectl set-timezone` where systemd is running, and otherwise replaces the `/etc/localtime` symlink itself and updates `/etc/timezone` if that file exists. The zone must be installed under `/usr/share/zoneinfo` (the `tzdata` package). Like setting the clock, this needs root.
+
+Processes that are already running, viam-server and this module included, keep the zone they started with until they restart, so `status`'s `timezone`/`local_time` may show the old zone until then. A failure to set the zone is logged and shown as `timezone_error` in `status`; it does not stop the clock sync.
 
 ## DoCommand
 
@@ -100,7 +116,7 @@ Supply either `time` (RFC3339) or `unix` (epoch seconds). `dry_run` is honored.
 {"status": {}}
 ```
 
-Returns the current `system_time` / `local_time` / `timezone`, the `server`, `sync_interval`, `sync_on_start`, `hw_sync`, `can_set_clock` (does this process hold the privilege to write the clock), and `last_sync` — the result of the most recent attempt, whether from the loop or a command, including any error. `last_sync` is `null` until the first attempt.
+Returns the current `system_time` / `local_time` / `timezone`, the `server`, `sync_interval`, `sync_on_start`, `hw_sync`, `configured_timezone` and `timezone_error` (when `timezone` is set), `can_set_clock` (does this process hold the privilege to write the clock), and `last_sync` — the result of the most recent attempt, whether from the loop or a command, including any error. `last_sync` is `null` until the first attempt.
 
 ## Command line
 
