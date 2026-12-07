@@ -44,6 +44,9 @@ type Config struct {
 	SyncOnStart bool `json:"sync_on_start,omitempty"`
 	// HWSync writes the time to the hardware clock (RTC) after each successful update.
 	HWSync bool `json:"hw_sync,omitempty"`
+	// Timezone, if set, is an IANA zone name (e.g. "UTC") applied to the host
+	// when the service starts. Linux only.
+	Timezone string `json:"timezone,omitempty"`
 }
 
 // Validate ensures all parts of the config are valid and important fields exist.
@@ -52,6 +55,11 @@ type Config struct {
 //  2. Optional dependencies: other resources that may exist but are not required.
 //  3. An error if any Config fields are missing or invalid.
 func (cfg *Config) Validate(path string) ([]string, []string, error) {
+	if cfg.Timezone != "" {
+		if err := validateTimezone(cfg.Timezone); err != nil {
+			return nil, nil, resource.NewConfigValidationError(path, err)
+		}
+	}
 	return nil, nil, nil
 }
 
@@ -83,8 +91,9 @@ type viamNtpUpdate struct {
 	cancelFunc func()
 	workers    sync.WaitGroup
 
-	mu       sync.Mutex
-	lastSync *syncRecord
+	mu          sync.Mutex
+	lastSync    *syncRecord
+	timezoneErr string
 }
 
 func newViamNtpUpdate(ctx context.Context, deps resource.Dependencies, rawConf resource.Config, logger logging.Logger) (resource.Resource, error) {
@@ -124,6 +133,8 @@ func newService(name resource.Name, conf *Config, logger logging.Logger,
 	if !canSetClock() {
 		logger.Warn("Insufficient privileges to set the system clock; run viam-server as root (Administrator on Windows)")
 	}
+
+	s.applyTimezone()
 
 	s.workers.Add(1)
 	go s.syncLoop()
@@ -373,7 +384,15 @@ func (s *viamNtpUpdate) Status(ctx context.Context) (map[string]interface{}, err
 
 	s.mu.Lock()
 	last := s.lastSync
+	tzErr := s.timezoneErr
 	s.mu.Unlock()
+
+	if s.cfg.Timezone != "" {
+		out["configured_timezone"] = s.cfg.Timezone
+		if tzErr != "" {
+			out["timezone_error"] = tzErr
+		}
+	}
 
 	if last == nil {
 		out["last_sync"] = nil

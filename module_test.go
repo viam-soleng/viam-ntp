@@ -2,6 +2,7 @@ package viamntp
 
 import (
 	"context"
+	"errors"
 	"net"
 	"testing"
 	"time"
@@ -369,4 +370,66 @@ func TestConfigValidate(t *testing.T) {
 	test.That(t, err, test.ShouldBeNil)
 	test.That(t, req, test.ShouldBeEmpty)
 	test.That(t, opt, test.ShouldBeEmpty)
+}
+
+func TestConfigValidateTimezone(t *testing.T) {
+	for _, tz := range []string{"UTC", "Etc/UTC", "America/New_York"} {
+		_, _, err := (&Config{Timezone: tz}).Validate("services.0")
+		test.That(t, err, test.ShouldBeNil)
+	}
+	for _, tz := range []string{"Not/AZone", "../../etc/passwd", "/etc/passwd", "Local"} {
+		_, _, err := (&Config{Timezone: tz}).Validate("services.0")
+		test.That(t, err, test.ShouldNotBeNil)
+	}
+}
+
+// stubTimezone swaps out the real setter for the length of the test.
+func stubTimezone(t *testing.T, fn func(string) (bool, error)) {
+	t.Helper()
+	orig := setTimezone
+	setTimezone = fn
+	t.Cleanup(func() { setTimezone = orig })
+}
+
+func TestTimezoneAppliedOnStart(t *testing.T) {
+	var got []string
+	stubTimezone(t, func(name string) (bool, error) {
+		got = append(got, name)
+		return true, nil
+	})
+
+	svc := newTestService(t, &Config{Timezone: "UTC"}, fakeNTPServer(t, 0))
+	test.That(t, got, test.ShouldResemble, []string{"UTC"})
+
+	status, err := svc.Status(context.Background())
+	test.That(t, err, test.ShouldBeNil)
+	test.That(t, status["configured_timezone"], test.ShouldEqual, "UTC")
+	test.That(t, status, test.ShouldNotContainKey, "timezone_error")
+}
+
+func TestTimezoneNotSetWhenUnconfigured(t *testing.T) {
+	called := false
+	stubTimezone(t, func(string) (bool, error) {
+		called = true
+		return true, nil
+	})
+
+	svc := newTestService(t, &Config{}, fakeNTPServer(t, 0))
+	test.That(t, called, test.ShouldBeFalse)
+
+	status, err := svc.Status(context.Background())
+	test.That(t, err, test.ShouldBeNil)
+	test.That(t, status, test.ShouldNotContainKey, "configured_timezone")
+}
+
+func TestTimezoneFailureIsReportedNotFatal(t *testing.T) {
+	stubTimezone(t, func(string) (bool, error) {
+		return false, errors.New("permission denied")
+	})
+
+	svc := newTestService(t, &Config{Timezone: "UTC"}, fakeNTPServer(t, 0))
+
+	status, err := svc.Status(context.Background())
+	test.That(t, err, test.ShouldBeNil)
+	test.That(t, status["timezone_error"], test.ShouldEqual, "permission denied")
 }
